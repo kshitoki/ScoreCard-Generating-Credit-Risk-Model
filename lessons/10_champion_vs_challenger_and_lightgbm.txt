@@ -1,0 +1,217 @@
+================================================================================
+LESSON 10: CHAMPION VS. CHALLENGER & BUILDING THE LIGHTGBM BENCHMARK
+================================================================================
+
+In this lesson, we answer your questions:
+  1. What is a "Champion" model vs. "Our Developed Scorecard"?
+  2. When and why do banks use XGBoost / LightGBM models?
+  3. Hands-on: Building our first Machine Learning Challenger (LightGBM), 
+     benchmarking it against our Champion Scorecard, and computing AUC & KS!
+
+--------------------------------------------------------------------------------
+PART 1: THE BANKING CONCEPT OF "CHAMPION VS. CHALLENGER"
+--------------------------------------------------------------------------------
+
+In industrial banking (mandated by Federal Reserve SR 11-7 and Basel II/III), 
+a bank is NEVER allowed to run a single model in isolation. 
+Banks operate an ongoing contest called the CHAMPION-CHALLENGER FRAMEWORK:
+
+1. THE CHAMPION:
+   - This is "OUR DEVELOPED SCORECARD" from Lessons 1 to 9!
+   - It wears the crown. It is the officially deployed, legally approved 
+     production model.
+   - Why does it wear the crown? Because it is 100% transparent. Every credit 
+     decision can be broken down into human-readable points (300 to 850), 
+     satisfying Fair Lending laws (ECOA, FCRA).
+
+2. THE CHALLENGER (LIGHTGBM / XGBOOST):
+   - A modern Machine Learning model that runs silently in the background (shadow mode).
+   - It sees the exact same loan applications, but uses complex gradient-boosted 
+     decision trees instead of linear point additions.
+   - Why do banks build Challengers?
+     a) To test: "Are we leaving money on the table? How much predictive accuracy 
+        are we sacrificing to keep the model simple and linear?"
+     b) To establish the "Performance Ceiling" (the theoretical best AUC).
+     c) If the Challenger beats the Champion by a huge margin (e.g., +10% AUC), 
+        the bank might start working on explaining the tree model to regulators. 
+        If it only beats it by 1-2%, the bank sticks with the simple linear Champion!
+
+--------------------------------------------------------------------------------
+PART 2: THE TWO CRITICAL EVALUATION METRICS IN BANKING (AUC & KS)
+--------------------------------------------------------------------------------
+
+When comparing Champion vs. Challenger, banks evaluate two standard metrics:
+
+1. AUC-ROC (Area Under the Receiver Operating Characteristic):
+   - Measures RANK-ORDERING POWER.
+   - Meaning: "If you randomly pick one good borrower and one bad borrower, what is 
+     the probability that the model correctly assigns a lower risk to the good borrower?"
+   - Industry benchmarks:
+     * 0.70 - 0.75: Acceptable
+     * 0.75 - 0.80: Good (Our Champion Scorecard sits here!)
+     * 0.80+: Excellent (Challenger territory)
+
+2. KS STATISTIC (Kolmogorov-Smirnov Statistic):
+   - The single most popular metric used by credit risk executives!
+   - What it measures: The MAXIMUM VERTICAL SEPARATION between the cumulative 
+     distribution of Good borrowers and Bad borrowers.
+   - In plain English: "At what cutoff does the model achieve the widest gap 
+     between catching bads and keeping goods?"
+   - Industry benchmarks:
+     * KS < 30%: Poor separation
+     * 30% - 40%: Decent separation
+     * 40% - 50%: Strong separation
+     * KS > 50%: World-class credit discrimination!
+
+--------------------------------------------------------------------------------
+PART 3: PROPER TRAIN / TEST SPLIT (PREVENTING DATA LEAKAGE)
+--------------------------------------------------------------------------------
+
+To make a true scientific comparison, we cannot test on the same data we trained on.
+We split our dataset into:
+  - 80% Train Set (Used to fit the binners, the Scorecard, and LightGBM).
+  - 20% Holdout Test Set (Unseen data used strictly to evaluate Champion vs Challenger).
+
+--------------------------------------------------------------------------------
+YOUR HANDS-ON TASK FOR LESSON 10
+--------------------------------------------------------------------------------
+
+Open `data/processed/feature_engineering.ipynb` and run this code:
+
+```python
+import pandas as pd
+import numpy as np
+from pathlib import Path
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import roc_auc_score
+from scipy.stats import ks_2samp
+import lightgbm as lgb
+import statsmodels.api as sm
+from optbinning import OptimalBinning
+
+# 1. Load data & engineer candidate features
+project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+df = pd.read_csv(file_path, nrows=10000)
+
+df["PAYMENT_RATE"] = df["AMT_ANNUITY"] / df["AMT_CREDIT"]
+df["AMT_GOODS_PRICE"] = df["AMT_GOODS_PRICE"].fillna(df["AMT_CREDIT"])
+df["DAYS_EMPLOYED_CLEAN"] = df["DAYS_EMPLOYED"].replace({365243: np.nan})
+df["EXT_SOURCES_MEAN"] = df[["EXT_SOURCE_1", "EXT_SOURCE_2", "EXT_SOURCE_3"]].mean(axis=1)
+
+features = [
+    "EXT_SOURCES_MEAN",
+    "PAYMENT_RATE",
+    "DAYS_EMPLOYED_CLEAN",
+    "AMT_GOODS_PRICE",
+    "NAME_EDUCATION_TYPE"
+]
+
+# 2. Strict Train / Test Split (80% Train, 20% Holdout)
+X = df[features].copy()
+y = df["TARGET"].values
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.20, random_state=42, stratify=y
+)
+print(f"Train samples: {len(X_train):,} | Test holdout samples: {len(X_test):,}")
+
+# ====================================================================
+# MODEL 1: THE CHAMPION (WOE LOGISTIC SCORECARD)
+# ====================================================================
+# Fit binners ONLY on Train data (prevents data leakage!)
+binners = {}
+X_train_woe = pd.DataFrame(index=X_train.index)
+X_test_woe = pd.DataFrame(index=X_test.index)
+
+for col in features:
+    dtype = "categorical" if col == "NAME_EDUCATION_TYPE" else "numerical"
+    solver = "mip" if dtype == "categorical" else "cp"
+    opt = OptimalBinning(name=col, dtype=dtype, solver=solver, min_prebin_size=0.05)
+    opt.fit(X_train[col].values, y_train)
+    binners[col] = opt
+    # Transform both Train and Test using Train bin definitions
+    X_train_woe[f"{col}_WOE"] = opt.transform(X_train[col].values, metric="woe")
+    X_test_woe[f"{col}_WOE"] = opt.transform(X_test[col].values, metric="woe")
+
+# Fit Champion Logistic Regression on Train WoE
+X_train_const = sm.add_constant(X_train_woe)
+X_test_const = sm.add_constant(X_test_woe)
+champion_model = sm.Logit(y_train, X_train_const).fit(disp=False)
+
+# Predict default probabilities on Holdout Test
+champion_probs = champion_model.predict(X_test_const)
+
+# ====================================================================
+# MODEL 2: THE CHALLENGER (LIGHTGBM GRADIENT BOOSTED TREES)
+# ====================================================================
+# Convert categorical features for LightGBM
+X_train_lgb = X_train.copy()
+X_test_lgb = X_test.copy()
+X_train_lgb["NAME_EDUCATION_TYPE"] = X_train_lgb["NAME_EDUCATION_TYPE"].astype("category")
+X_test_lgb["NAME_EDUCATION_TYPE"] = X_test_lgb["NAME_EDUCATION_TYPE"].astype("category")
+
+lgb_train = lgb.Dataset(X_train_lgb, label=y_train)
+params = {
+    "objective": "binary",
+    "metric": "auc",
+    "boosting_type": "gbdt",
+    "num_leaves": 15,
+    "learning_rate": 0.05,
+    "feature_fraction": 0.8,
+    "verbose": -1,
+    "random_state": 42
+}
+
+challenger_lgb = lgb.train(params, lgb_train, num_boost_round=100)
+challenger_probs = challenger_lgb.predict(X_test_lgb)
+
+# ====================================================================
+# HEAD-TO-HEAD BENCHMARK: AUC & KS STATISTIC CALCULATION
+# ====================================================================
+def calculate_ks(y_true, y_pred):
+    """Calculate Kolmogorov-Smirnov (KS) statistic between goods and bads."""
+    goods = y_pred[y_true == 0]
+    bads = y_pred[y_true == 1]
+    ks_stat, _ = ks_2samp(bads, goods)
+    return ks_stat * 100
+
+# Compute Metrics on Holdout Test Set
+champ_auc = roc_auc_score(y_test, champion_probs) * 100
+champ_ks = calculate_ks(y_test, champion_probs)
+
+chall_auc = roc_auc_score(y_test, challenger_probs) * 100
+chall_ks = calculate_ks(y_test, challenger_probs)
+
+benchmark_table = pd.DataFrame([
+    {
+        "Model Role": "🏆 CHAMPION",
+        "Architecture": "WOE Logistic Regression Scorecard",
+        "Interpretability": "100% (Explainable Points 300-850)",
+        "Regulatory Approval": "✅ Direct Basel II/III Compliance",
+        "Holdout AUC (%)": round(champ_auc, 2),
+        "Holdout KS (%)": round(champ_ks, 2)
+    },
+    {
+        "Model Role": "🤖 CHALLENGER",
+        "Architecture": "LightGBM Gradient Boosted Trees",
+        "Interpretability": "Black Box (Requires SHAP approximations)",
+        "Regulatory Approval": "⚠️ High Audit Friction",
+        "Holdout AUC (%)": round(chall_auc, 2),
+        "Holdout KS (%)": round(chall_ks, 2)
+    }
+])
+
+print("\n--- OFFICIAL CHAMPION VS. CHALLENGER BENCHMARK TABLE ---")
+display(benchmark_table)
+```
+
+Run this code in your notebook and inspect:
+1. Did the LightGBM Challenger beat the Champion Scorecard? By how many %?
+2. What was the KS separation statistic for both models?
+3. In banking, if LightGBM beats the Scorecard by only ~1-2% AUC, why does the bank 
+   still deploy the Scorecard as the Champion?
+
+Once you see this, you have completed the exact benchmark that risk teams present 
+to Model Validation Committees!
+================================================================================

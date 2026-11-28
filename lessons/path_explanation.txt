@@ -1,0 +1,51 @@
+================================================================================
+EXPLANATION: WHY THE DATASET WAS NOT FOUND IN FEATURE_ENGINEERING.IPYNB
+================================================================================
+
+1. THE CAUSE:
+Your notebook `feature_engineering.ipynb` was created inside the folder:
+  `Project-MF_allocation/data/processed/`
+
+When a Jupyter notebook runs, its current working directory (folder) is 
+where the notebook lives (`data/processed/`).
+
+If your code writes:
+  `pd.read_csv("data/raw/home-credit-default-risk/application_train.csv")`
+
+Python looks for:
+  `Project-MF_allocation/data/processed/data/raw/...` 
+which does not exist! That is why Python raises `FileNotFoundError`.
+
+--------------------------------------------------------------------------------
+2. HOW TO FIX IT (TWO WAYS):
+--------------------------------------------------------------------------------
+
+WAY A: Use the relative path from `data/processed/`:
+Since `processed` and `raw` are both inside `data/`, you just go up one folder:
+  ```python
+  import pandas as pd
+  df = pd.read_csv("../raw/home-credit-default-risk/application_train.csv", nrows=1000)
+  ```
+
+WAY B (Recommended): Use pathlib to automatically find the project root:
+  ```python
+  from pathlib import Path
+  import pandas as pd
+
+  # This works no matter where your notebook is saved:
+  project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+  file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+
+  df = pd.read_csv(file_path, nrows=1000)
+  print(f"Loaded {len(df)} rows successfully!")
+  ```
+
+--------------------------------------------------------------------------------
+3. WHAT I DID FOR YOU:
+--------------------------------------------------------------------------------
+I have updated your notebook:
+  `data/processed/feature_engineering.ipynb`
+with the correct path logic and the Lesson 1 code. 
+
+Open `data/processed/feature_engineering.ipynb` and run the cells!
+================================================================================

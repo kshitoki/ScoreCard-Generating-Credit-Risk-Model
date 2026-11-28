@@ -1,0 +1,106 @@
+================================================================================
+LESSON 6: ADVANCED CATEGORICAL BINNING & RESOLVING MULTICOLLINEARITY
+================================================================================
+
+In this lesson, we master two core pillars of credit scorecard engineering:
+  1. Multi-level Categorical Grouping (handling text features with many categories).
+  2. Resolving High Multicollinearity (the 0.98 correlation between Credit and Goods Price).
+
+--------------------------------------------------------------------------------
+PART 1: CATEGORICAL BINNING MECHANICS & EVENT RATE ORDERING
+--------------------------------------------------------------------------------
+
+Unlike numerical variables that possess a natural numerical axis (e.g., Age 20 to 60), 
+categorical variables are unordered labels (e.g., "Accountant", "Laborer", "Manager").
+
+To convert text categories into statistically sound scorecard inputs:
+1. The algorithm sorts categories by their observed Event Rate (Default Rate).
+2. It groups categories with statistically similar default rates together.
+3. It enforces regulatory sample-size thresholds (e.g., min_prebin_size = 5% of applicants).
+4. It outputs monotonic WoE scores:
+   - Low Default Rate (< population average)  --> Positive WoE (+) [Low Risk / Prime]
+   - High Default Rate (> population average) --> Negative WoE (-) [High Risk / Subprime]
+
+When a feature contains rich diversity (like `OCCUPATION_TYPE` with 18 distinct job roles), 
+the algorithm constructs a clean, multi-tier risk ladder.
+
+--------------------------------------------------------------------------------
+PART 2: RESOLVING HIGH MULTICOLLINEARITY (CORRELATION > 0.70)
+--------------------------------------------------------------------------------
+
+When two candidate predictors share near-identical variance (e.g., `AMT_CREDIT` 
+and `AMT_GOODS_PRICE` with r = 0.9868), keeping both introduces severe multicollinearity.
+
+In industrial credit risk modeling, we resolve this through two standard approaches:
+
+APPROACH 1: THE IV SHOOTOUT (DROP THE WEAKER PREDICTOR)
+  - Compute the Information Value (IV) of each collinear variable independently.
+  - Retain the variable with superior discrimination power (higher IV).
+  - Drop the redundant variable completely from the scorecard.
+
+APPROACH 2: RATIO ENGINEERING (LOAN-TO-VALUE / LTV)
+  - Convert the two absolute dollar amounts into a single relative ratio:
+      `CREDIT_GOODS_RATIO = AMT_CREDIT / AMT_GOODS_PRICE`
+  - In banking, this represents the Loan-to-Value (LTV) or financing percentage:
+      * Ratio <= 1.0: Borrower provided cash equity / down payment (Lower Risk).
+      * Ratio > 1.0:  Borrower financed 100%+ including fees/insurance (Higher Risk).
+
+--------------------------------------------------------------------------------
+HANDS-ON TASK: RUNNING LESSON 6 IN YOUR NOTEBOOK
+--------------------------------------------------------------------------------
+
+Execute the Lesson 6 cell in `data/processed/feature_engineering.ipynb`:
+
+```python
+import pandas as pd
+from pathlib import Path
+from optbinning import OptimalBinning
+
+# 1. Load data
+project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+df = pd.read_csv(file_path, nrows=10000)
+
+# ====================================================================
+# TASK 1: Multi-Category Binning on OCCUPATION_TYPE (18 Job Roles)
+# ====================================================================
+df["OCCUPATION_TYPE"] = df["OCCUPATION_TYPE"].fillna("Missing/Unknown")
+
+optb_occ = OptimalBinning(name="OCCUPATION_TYPE", dtype="categorical", solver="mip", min_prebin_size=0.05)
+optb_occ.fit(df["OCCUPATION_TYPE"].values, df["TARGET"].values)
+table_occ = optb_occ.binning_table.build()
+
+print("--- CATEGORICAL BINNING: OCCUPATION TYPE ---")
+display(table_occ[["Bin", "Count", "Count (%)", "Event rate", "WoE", "IV"]])
+print(f"Total IV for Occupation: {optb_occ.binning_table.iv:.4f}")
+
+# ====================================================================
+# TASK 2: The IV Shootout (Resolving AMT_CREDIT vs AMT_GOODS_PRICE)
+# ====================================================================
+df["AMT_GOODS_PRICE"] = df["AMT_GOODS_PRICE"].fillna(df["AMT_CREDIT"])
+
+opt_credit = OptimalBinning(name="AMT_CREDIT", dtype="numerical", solver="cp", min_prebin_size=0.05)
+opt_credit.fit(df["AMT_CREDIT"].values, df["TARGET"].values)
+opt_credit.binning_table.build()
+
+opt_goods = OptimalBinning(name="AMT_GOODS_PRICE", dtype="numerical", solver="cp", min_prebin_size=0.05)
+opt_goods.fit(df["AMT_GOODS_PRICE"].values, df["TARGET"].values)
+opt_goods.binning_table.build()
+
+iv_credit = opt_credit.binning_table.iv
+iv_goods = opt_goods.binning_table.iv
+
+print("\n--- MULTICOLLINEARITY RESOLUTION SHOOTOUT ---")
+print(f"IV of AMT_CREDIT:      {iv_credit:.4f}")
+print(f"IV of AMT_GOODS_PRICE: {iv_goods:.4f}")
+
+if iv_credit > iv_goods:
+    print("🏆 WINNER: AMT_CREDIT retained (higher IV). AMT_GOODS_PRICE dropped.")
+else:
+    print("🏆 WINNER: AMT_GOODS_PRICE retained (higher IV). AMT_CREDIT dropped.")
+```
+
+Run this in your notebook to observe:
+1. The 7-tier occupational risk ladder ordered smoothly by Event Rate.
+2. The IV Shootout result determining which collinear feature survives.
+================================================================================

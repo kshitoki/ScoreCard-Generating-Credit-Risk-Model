@@ -1,0 +1,133 @@
+================================================================================
+LESSON 2: YOUR FIRST CREDIT RISK RATIOS & RISK BUCKETING (DECILES)
+================================================================================
+
+Great job on Lesson 1! You found that the baseline default rate is ~8.07%.
+That means out of every 100 people the bank lends to, roughly 8 will fail to pay.
+
+Now let's ask a critical question:
+If a bank underwriter only looks at the raw numbers (Loan Amount, Income), 
+can they spot the 8 bad borrowers?
+
+Let's find out why raw numbers lie, and why RATIOS are the core of banking.
+
+--------------------------------------------------------------------------------
+PART 1: THE "RAW NUMBER" ILLUSION
+--------------------------------------------------------------------------------
+
+Consider two applicants who apply for a loan today:
+
+Applicant A:
+  - Asks for a loan of $500,000 (AMT_CREDIT = $500,000)
+  
+Applicant B:
+  - Asks for a loan of $30,000 (AMT_CREDIT = $30,000)
+
+Question: Who is riskier?
+At first glance, you might say Applicant A, because $500,000 is a lot of money!
+
+Now look at their annual incomes:
+  - Applicant A earns $1,000,000 per year.
+  - Applicant B earns $12,000 per year.
+
+Now who is riskier?
+  - Applicant A is borrowing only HALF of one year's salary (0.5x).
+    They can easily repay $500,000.
+  - Applicant B is borrowing 2.5 TIMES their entire annual salary (2.5x).
+    They are under massive financial stress to repay $30,000.
+
+Lesson: In banking, raw numbers alone mean nothing. 
+Everything must be evaluated AS A RATIO relative to the borrower's capacity!
+
+--------------------------------------------------------------------------------
+PART 2: THE 2 MOST IMPORTANT RATIOS IN CONSUMER LENDING
+--------------------------------------------------------------------------------
+
+Today, we will create your first two engineered features:
+
+1. CREDIT_INCOME_RATIO (The Leverage Multiple):
+   Formula:
+     CREDIT_INCOME_RATIO = AMT_CREDIT / AMT_INCOME_TOTAL
+
+   Meaning:
+     "How many years of your salary would it take to pay back this loan?"
+     - If Ratio = 1.0: The loan equals 1 year of your income.
+     - If Ratio = 5.0: The loan equals 5 years of your income (High leverage).
+
+2. PAYMENT_RATE (Annuity-to-Credit / Velocity of Payment):
+   Formula:
+     PAYMENT_RATE = AMT_ANNUITY / AMT_CREDIT
+
+   Meaning:
+     "What fraction of the total loan principal must be paid in each payment?"
+     - A higher payment rate means the loan term is shorter or interest is high, 
+       forcing the borrower to surrender a larger chunk of cash every period.
+
+--------------------------------------------------------------------------------
+PART 3: HOW DO BANKERS KNOW IF A RATIO ACTUALLY WORKS?
+--------------------------------------------------------------------------------
+
+How do we prove to a bank executive that a new ratio works?
+We use a technique called RISK BUCKETING (or DECILE ANALYSIS):
+
+1. Take all 300,000 applicants.
+2. Sort them by your new ratio (e.g., from lowest PAYMENT_RATE to highest).
+3. Divide them into 5 equal-sized buckets (using quantiles / `pd.qcut`):
+     - Bucket 1: Lowest 20%
+     - Bucket 2: Next 20%
+     - ...
+     - Bucket 5: Highest 20%
+4. Calculate the DEFAULT RATE in each bucket!
+
+What a good feature looks like (Monotonic Trend):
+  - Bucket 1: 4.2% default rate
+  - Bucket 2: 6.1% default rate
+  - Bucket 3: 7.8% default rate
+  - Bucket 4: 9.5% default rate
+  - Bucket 5: 12.8% default rate
+
+Notice how the default rate climbs smoothly from 4.2% up to 12.8%!
+That smooth climb proves the ratio successfully separates good borrowers from bad!
+In banking, this monotonic climb is REQUIRED for a feature to be approved 
+by regulators.
+
+--------------------------------------------------------------------------------
+YOUR HANDS-ON TASK FOR LESSON 2
+--------------------------------------------------------------------------------
+
+Open `data/processed/feature_engineering.ipynb` (or create a new cell in it) 
+and run this code:
+
+```python
+import pandas as pd
+from pathlib import Path
+
+# 1. Load 10,000 rows so it runs fast and smooth
+project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+df = pd.read_csv(file_path, nrows=10000)
+
+# 2. Engineer your first two ratios!
+df["CREDIT_INCOME_RATIO"] = df["AMT_CREDIT"] / df["AMT_INCOME_TOTAL"]
+df["PAYMENT_RATE"] = df["AMT_ANNUITY"] / df["AMT_CREDIT"]
+
+# 3. Create 5 equal-sized buckets for PAYMENT_RATE
+df["PAYMENT_RATE_BUCKET"] = pd.qcut(df["PAYMENT_RATE"], q=5)
+
+# 4. Calculate default rate in each bucket
+bucket_analysis = df.groupby("PAYMENT_RATE_BUCKET", observed=False)["TARGET"].agg(
+    total_applicants="count",
+    defaults="sum",
+    default_rate=lambda x: round(x.mean() * 100, 2)
+)
+
+print("--- PAYMENT_RATE RISK BUCKETING TABLE ---")
+print(bucket_analysis)
+```
+
+Look at the output table and tell me:
+1. What is the default rate in the lowest bucket vs. the highest bucket?
+2. Do you see the default rate increasing as the payment rate increases?
+
+Once you see this in action, you have understood the foundation of credit scoring!
+================================================================================

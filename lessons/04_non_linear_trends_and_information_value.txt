@@ -1,0 +1,164 @@
+================================================================================
+LESSON 4: NON-LINEAR RISK TRENDS & INFORMATION VALUE (IV)
+================================================================================
+
+You noticed something that many junior data scientists miss:
+In the binning table for `PAYMENT_RATE`:
+  - Bin 0: Event rate = 4.17%   (Low risk, WoE = +0.65)
+  - Bin 1: Event rate = 5.61%   (Rising risk, WoE = +0.35)
+  - Bin 2: Event rate = 16.02%  (PEAK risk, WoE = -0.82)
+  - Bin 3: Event rate = 9.70%   (Risk dropping, WoE = -0.25)
+  - Bin 4: Event rate = 4.32%   (Low risk again! WoE = +0.62)
+
+The risk went UP, peaked, and then in the last bin dropped back DOWN!
+Why did the last bin do that? 
+And how do banks measure which features are strong enough to keep?
+
+Welcome to Lesson 4: Non-Linear Trends and Information Value (IV).
+
+--------------------------------------------------------------------------------
+PART 1: THE MYSTERY OF THE LAST BIN (THE "U-SHAPED" RISK CURVE)
+--------------------------------------------------------------------------------
+
+Why would people with a very high PAYMENT_RATE (Bin 4: >= 0.09) have LOW default?
+
+Think about what a Payment Rate >= 0.09 means:
+  Payment Rate = Monthly Payment / Total Loan
+  If Payment Rate = 0.10, the borrower is paying 10% of the loan every month!
+  That means the loan will be fully paid off in only 10 months!
+
+In banking, who takes a 6-to-10 month loan?
+1. People buying small consumer goods (e.g. a phone or washing machine) 
+   who just need a short 6-month installment plan and have steady cashflow.
+2. High-income borrowers who intentionally choose short terms to minimize interest.
+
+On the other hand, who gets stuck in Bin 2 (Payment Rate = 0.05, 20 months)?
+Borrowers who took medium-sized unsecured personal loans, where repayment stress 
+is highest!
+
+This is called a NON-MONOTONIC (or U-SHAPED) relationship.
+- Traditional Logistic Regression CANNOT see this U-shape on raw numbers. 
+  A straight line assumes risk only goes up or only goes down!
+- But WOE Binning captures it effortlessly! 
+  Notice how Bin 4 automatically received a positive WoE (+0.62) while 
+  Bin 2 received a negative WoE (-0.82). 
+
+WOE turns messy U-shapes into clean, linear inputs for our final model!
+
+--------------------------------------------------------------------------------
+PART 2: HOW DO BANKS PICK THE BEST FEATURES? (ENTER INFORMATION VALUE)
+--------------------------------------------------------------------------------
+
+Imagine you have 200 possible features:
+  - Age
+  - Income
+  - Payment Rate
+  - Credit to Income
+  - Marital Status
+  - Car ownership...
+
+You cannot put 200 variables into a regulatory scorecard. Regulators demand 
+simple, transparent models with typically 8 to 15 key predictors.
+
+How do you decide which features to keep and which to throw in the trash?
+
+Banks use INFORMATION VALUE (IV):
+A single number that measures how powerfully a feature separates Goods from Bads.
+
+--------------------------------------------------------------------------------
+PART 3: THE INFORMATION VALUE (IV) FORMULA & RULES
+--------------------------------------------------------------------------------
+
+For each bin i, we calculate:
+  IV_i = ( % Goods in bin i  -  % Bads in bin i ) * WOE_i
+
+Total IV is the sum across all bins:
+  IV = sum(IV_i)
+
+Look closely at that formula:
+1. `(% Goods - % Bads)`: The difference in separation. If a bin has 30% of all 
+   goods but only 5% of all bads, the separation is huge (25%)!
+2. `* WOE_i`: Multiplied by the log-odds direction.
+3. Because both terms have the same sign, every bin adds a POSITIVE value to IV.
+
+THE INDUSTRY BENCHMARK TABLE (Memorize this for interviews!):
+-----------------------------------------------------------------
+  IV Value Range       Predictive Power         Action in Banking
+-----------------------------------------------------------------
+  IV < 0.02            Unpredictive / Noise     DROP IMMEDIATELY
+  0.02 <= IV < 0.10    Weak Predictor           Keep only if business demands
+  0.10 <= IV < 0.30    MEDIUM PREDICTOR         SWEET SPOT! (Core scorecard features)
+  0.30 <= IV < 0.50    STRONG PREDICTOR         Primary candidate
+  IV >= 0.50           Suspicious / Leakage     AUDIT CAREFULLY! Often data leakage
+-----------------------------------------------------------------
+
+Look back at your Lesson 3 output for `PAYMENT_RATE`:
+  Total IV = 0.2052
+`PAYMENT_RATE` falls right in the 0.10 - 0.30 SWEET SPOT! 
+It is an ideal candidate for our scorecard.
+
+--------------------------------------------------------------------------------
+YOUR HANDS-ON TASK FOR LESSON 4
+--------------------------------------------------------------------------------
+
+Let's pit 3 candidate features against each other to see who wins the IV battle:
+  1. `PAYMENT_RATE` (Our engineered ratio)
+  2. `DAYS_BIRTH` (Applicant age in days)
+  3. `AMT_INCOME_TOTAL` (Applicant raw annual income)
+
+Open `data/processed/feature_engineering.ipynb` and run this code:
+
+```python
+import pandas as pd
+from pathlib import Path
+from optbinning import OptimalBinning
+
+# 1. Load data
+project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+df = pd.read_csv(file_path, nrows=10000)
+
+# Compute PAYMENT_RATE and convert DAYS_BIRTH to AGE in years
+df["PAYMENT_RATE"] = df["AMT_ANNUITY"] / df["AMT_CREDIT"]
+df["AGE_YEARS"] = -df["DAYS_BIRTH"] / 365.25
+
+# 2. Test 3 features
+candidates = ["PAYMENT_RATE", "AGE_YEARS", "AMT_INCOME_TOTAL"]
+iv_summary = []
+
+for col in candidates:
+    optb = OptimalBinning(name=col, dtype="numerical", solver="cp", min_prebin_size=0.05)
+    optb.fit(df[col].values, df["TARGET"].values)
+    table = optb.binning_table.build()
+    iv_value = optb.binning_table.iv
+    
+    # Classify by banking standards
+    if iv_value < 0.02:
+        tier = "Useless (<0.02)"
+    elif iv_value < 0.10:
+        tier = "Weak (0.02-0.10)"
+    elif iv_value < 0.30:
+        tier = "Medium (0.10-0.30) [Sweet Spot]"
+    elif iv_value < 0.50:
+        tier = "Strong (0.30-0.50)"
+    else:
+        tier = "Suspicious / Leakage (>0.50)"
+        
+    iv_summary.append({
+        "Feature": col,
+        "IV": round(iv_value, 4),
+        "Predictive Tier": tier
+    })
+
+iv_df = pd.DataFrame(iv_summary).sort_values(by="IV", ascending=False)
+print("--- INFORMATION VALUE (IV) LEADERBOARD ---")
+display(iv_df)
+```
+
+Run this code and tell me:
+1. Between raw income, age, and payment rate, which one had the HIGHEST IV?
+2. Did raw income perform well or poorly? Why do you think that happened?
+
+Once you see this, you will understand how banks filter hundreds of columns 
+down to the winning few!
+================================================================================

@@ -1,0 +1,83 @@
+================================================================================
+LESSON 7: THE 5-STAGE SELECTION FUNNEL & YOUR MASTER IV LEADERBOARD
+================================================================================
+
+In this lesson, we examine the empirical results from your Automated Batch IV 
+Scanner, apply the 5-Stage Selection Funnel, and extract the definitive 
+Top 8 Features that will build our credit risk scorecard.
+
+--------------------------------------------------------------------------------
+PART 1: YOUR EMPIRICAL IV SCANNER RESULTS
+--------------------------------------------------------------------------------
+
+Here is the exact leaderboard generated from your data:
+
+Rank | Feature              | Type        | IV     | Regulatory Verdict
+-----|----------------------|-------------|--------|------------------------------
+0    | EXT_SOURCES_MEAN     | numerical   | 0.6262 | 🚨 Suspicious (>0.50) [LEAKAGE AUDIT]
+1    | EXT_SOURCE_3         | numerical   | 0.3353 | 🔥 Strong (0.30-0.50) [PRIMARY]
+2    | EXT_SOURCE_2         | numerical   | 0.3217 | 🔥 Strong (0.30-0.50) [PRIMARY]
+3    | PAYMENT_RATE         | numerical   | 0.1147 | ⭐ Medium (0.10-0.30) [SWEET SPOT]
+4    | DAYS_EMPLOYED_CLEAN  | numerical   | 0.1141 | ⭐ Medium (0.10-0.30) [SWEET SPOT]
+5    | AMT_GOODS_PRICE      | numerical   | 0.0920 | ⚠️ Weak (0.02-0.10)
+6    | OCCUPATION_TYPE      | categorical | 0.0797 | ⚠️ Weak (0.02-0.10)
+7    | AMT_CREDIT           | numerical   | 0.0594 | ⚠️ Weak (0.02-0.10)
+8    | NAME_INCOME_TYPE     | categorical | 0.0579 | ⚠️ Weak (0.02-0.10)
+9    | NAME_EDUCATION_TYPE  | categorical | 0.0497 | ⚠️ Weak (0.02-0.10)
+--------------------------------------------------------------------------------
+10   | CREDIT_INCOME_RATIO  | numerical   | 0.0128 | ❌ Useless (<0.02) -> DROP
+11   | AMT_INCOME_TOTAL     | numerical   | 0.0119 | ❌ Useless (<0.02) -> DROP
+12   | ANNUITY_INCOME_RATIO | numerical   | 0.0075 | ❌ Useless (<0.02) -> DROP
+13   | FLAG_OWN_CAR         | categorical | 0.0066 | ❌ Useless (<0.02) -> DROP
+14   | CNT_FAM_MEMBERS      | numerical   | 0.0050 | ❌ Useless (<0.02) -> DROP
+15   | FLAG_OWN_REALTY      | categorical | 0.0005 | ❌ Useless (<0.02) -> DROP
+
+--------------------------------------------------------------------------------
+PART 2: APPLYING THE 5-STAGE SELECTION FUNNEL TO YOUR RESULTS
+--------------------------------------------------------------------------------
+
+Look at what this table tells a credit risk modeler:
+
+1. THE DROPS (IV < 0.02):
+   - `FLAG_OWN_REALTY` (0.0005), `CNT_FAM_MEMBERS` (0.0050), `FLAG_OWN_CAR` (0.0066), 
+     `AMT_INCOME_TOTAL` (0.0119), and `CREDIT_INCOME_RATIO` (0.0128) have almost 
+     ZERO predictive power.
+   - Action: Dropped immediately. They add noise and increase model complexity.
+
+2. THE "LEAKAGE AUDIT" ON EXT_SOURCES_MEAN (IV = 0.6262):
+   - Why was it flagged as "🚨 Suspicious / Leakage"?
+     In general banking, IV > 0.50 often means a variable accidentally "knows the future" 
+     (e.g., an account collection status created AFTER default occurred).
+   - Audit Finding: For Home Credit, `EXT_SOURCE_1/2/3` are legitimate external 
+     credit bureau scores (like FICO / Experian scores from other credit bureaus). 
+     Because external bureau scores are calculated BEFORE the loan is granted, 
+     this is NOT leakage. It is legitimate, powerful credit history!
+   - Subsumption Rule: Because `EXT_SOURCES_MEAN` (0.6262) combines `EXT_SOURCE_2` 
+     and `EXT_SOURCE_3`, we DO NOT include `EXT_SOURCE_2` (0.3217) or `EXT_SOURCE_3` 
+     (0.3353) individually. Keeping both would introduce 100% component collinearity!
+
+3. RESOLVING AMT_GOODS_PRICE (0.0920) vs. AMT_CREDIT (0.0594):
+   - Both measure loan size (correlation = 0.98).
+   - `AMT_GOODS_PRICE` won with IV = 0.0920 vs. `AMT_CREDIT` (0.0594).
+   - Action: Retain `AMT_GOODS_PRICE`, drop `AMT_CREDIT`.
+
+--------------------------------------------------------------------------------
+PART 3: OUR FINAL TOP DIVERSIFIED CANDIDATES
+--------------------------------------------------------------------------------
+
+By mapping the highest-IV winners to the core risk pillars, we assemble our 
+balanced scorecard feature set:
+
+  1. `EXT_SOURCES_MEAN`    (Bureau Pillar: External credit bureau composite)
+  2. `PAYMENT_RATE`        (Capacity Pillar: Annuity / Credit repayment velocity)
+  3. `DAYS_EMPLOYED_CLEAN` (Stability Pillar: Employment duration in years)
+  4. `AMT_GOODS_PRICE`     (Deal Size Pillar: Collateral / Purchase amount)
+  5. `OCCUPATION_TYPE`     (Job Risk Pillar: Specific professional category)
+  6. `NAME_INCOME_TYPE`    (Income Source Pillar: Working, Pensioner, State servant)
+  7. `NAME_EDUCATION_TYPE` (Socioeconomic Pillar: Education level achieved)
+  8. `AGE_YEARS`           (Demographic Pillar: Applicant maturity / life-stage)
+
+Every single feature represents an independent dimension of the borrower.
+We are now ready to verify their joint independence via VIF and fit the 
+Champion Logistic Regression model in Lesson 8!
+================================================================================

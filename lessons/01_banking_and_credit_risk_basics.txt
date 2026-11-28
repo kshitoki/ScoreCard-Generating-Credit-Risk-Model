@@ -1,0 +1,144 @@
+================================================================================
+LESSON 1: THE ABSOLUTE BASICS OF BANKING, LOANS & CREDIT RISK
+================================================================================
+
+Welcome to Lesson 1! 
+We are starting from scratch. No complex statistics yet, no 200 features, 
+no complicated code. Just the plain-English fundamentals of how banking works, 
+why banks care about risk, and how our data connects to real life.
+
+Read this file at your own pace. At the bottom, there is a small, simple task 
+for you to do.
+
+--------------------------------------------------------------------------------
+PART 1: HOW A BANK ACTUALLY MAKES MONEY
+--------------------------------------------------------------------------------
+
+Think of a bank as a money middleman:
+
+1. People deposit their savings in the bank (deposits).
+   The bank pays them a small interest (for example, 3% per year).
+   To the bank, deposits are a LIABILITY (money the bank owes back to savers).
+
+2. The bank lends that money out to borrowers who need loans.
+   The bank charges the borrower a higher interest (for example, 10% per year).
+   To the bank, loans are an ASSET (money that will generate income).
+
+3. The Profit (Net Interest Margin):
+   The bank collects 10% from the borrower, pays 3% to the saver, 
+   and keeps the 7% difference to run the business and make a profit.
+
+--------------------------------------------------------------------------------
+PART 2: WHAT IS CREDIT RISK? (AND WHY IT DESTROYS BANKS)
+--------------------------------------------------------------------------------
+
+Here is the catch:
+What happens if the borrower takes $100,000 and NEVER pays it back?
+
+- The bank still owes the $100,000 back to the original depositors!
+- The bank just lost $100,000 of its own capital.
+- To recover from losing $100,000, the bank might need to make 30 successful 
+  loans just to break even!
+
+This danger is called CREDIT RISK:
+  "The risk that a borrower will fail to repay a loan as agreed."
+
+When a borrower stops paying, the bank calls it a DEFAULT.
+In the banking industry, a loan is usually marked as "Default" when the 
+borrower is 90 days past their payment due date (called "90 DPD").
+
+--------------------------------------------------------------------------------
+PART 3: THE ANATOMY OF A LOAN (THE CORE WORDS YOU NEED TO KNOW)
+--------------------------------------------------------------------------------
+
+When someone walks into a bank asking for a loan, 4 key numbers define the loan:
+
+1. Principal (In our dataset: AMT_CREDIT):
+   - The total amount of money the bank gives the borrower today.
+   - Example: $200,000 to buy a house or car.
+
+2. Annuity / EMI (In our dataset: AMT_ANNUITY):
+   - "Equated Monthly Installment" or regular payment.
+   - The monthly or periodic amount the borrower must pay back.
+   - Example: $1,500 every month. This payment includes part of the principal 
+     plus the interest fee.
+
+3. Applicant Income (In our dataset: AMT_INCOME_TOTAL):
+   - How much money the borrower earns per year.
+   - Example: $60,000 per year ($5,000 per month).
+
+4. Goods Price (In our dataset: AMT_GOODS_PRICE):
+   - If the loan is to buy an item (a car, a TV, furniture), what was the 
+     actual store price of that item?
+
+--------------------------------------------------------------------------------
+PART 4: WHAT IS A CREDIT SCORECARD?
+--------------------------------------------------------------------------------
+
+If a bank manager has to decide on 10,000 loan applications every day:
+- They cannot sit down and interview 10,000 people personally.
+- Humans have biases (moods, favoritism, inconsistency).
+
+Instead, banks build a CREDIT SCORECARD:
+A statistical formula that looks at an application, calculates a score 
+(for example, from 300 to 850), and says:
+- High Score (e.g., 750+): Very low risk → Automatically Approve!
+- Low Score (e.g., 450): Very high risk → Reject or charge higher interest!
+
+Our Target in the Data:
+In our dataset, this is called the "TARGET" column:
+  - TARGET = 0: "Good" borrower (they paid back the loan on time).
+  - TARGET = 1: "Bad" borrower (they defaulted / failed to pay).
+
+Notice: TARGET = 1 is the BAD event we want to predict and avoid!
+
+--------------------------------------------------------------------------------
+PART 5: YOUR DATASET — STARTING WITH TABLE 1 ONLY
+--------------------------------------------------------------------------------
+
+Forget the other 6 tables for now. We will only look at ONE file:
+  `data/raw/home-credit-default-risk/application_train.csv`
+
+This file is literally the "Application Form" filled out by 307,511 people.
+Each row is 1 person.
+
+Key basic columns in this table:
+  - `SK_ID_CURR`: The unique ID number of the person (like an account number).
+  - `TARGET`: 0 (paid on time) or 1 (defaulted).
+  - `AMT_INCOME_TOTAL`: Their annual income.
+  - `AMT_CREDIT`: The loan amount they asked for.
+  - `AMT_ANNUITY`: The payment amount per period.
+  - `DAYS_BIRTH`: Age of the person (in negative days from today).
+
+--------------------------------------------------------------------------------
+YOUR HANDS-ON TASK FOR LESSON 1
+--------------------------------------------------------------------------------
+
+Open your Jupyter Notebook or a Python file, and do these 3 simple things yourself:
+
+1. Load just the first 1,000 rows of `application_train.csv` using pandas:
+   ```python
+   import pandas as pd
+   
+   file_path = "data/raw/home-credit-default-risk/application_train.csv"
+   df = pd.read_csv(file_path, nrows=1000)
+   ```
+
+2. Look at the basic loan columns:
+   ```python
+   cols = ["SK_ID_CURR", "TARGET", "AMT_INCOME_TOTAL", "AMT_CREDIT", "AMT_ANNUITY"]
+   print(df[cols].head())
+   ```
+
+3. Calculate the Bank's Default Rate (What percentage of applicants defaulted?):
+   ```python
+   default_rate = df["TARGET"].mean() * 100
+   print(f"Default rate: {default_rate:.2f}%")
+   ```
+
+Take your time to run this small code. Once you see the output, let me know:
+  - What default rate did you find?
+  - Does the concept of Principal, Annuity, and Default make sense to you?
+
+Then we will move to Lesson 2!
+================================================================================

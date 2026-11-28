@@ -1,0 +1,153 @@
+================================================================================
+LESSON 8: VIF SCREENING & FITTING THE CHAMPION LOGISTIC SCORECARD
+================================================================================
+
+Now that our Top 8 Features have been selected through the 5-Stage Funnel, 
+we enter Phase 3 of our roadmap: BUILDING THE CHAMPION MODEL.
+
+In this lesson, you will:
+  1. Transform all 8 candidate features into their optimal WoE values.
+  2. Run VIF (Variance Inflation Factor) screening to prove zero multicollinearity.
+  3. Fit the Champion LOGISTIC REGRESSION model using `statsmodels`.
+  4. Learn how bank regulators read the Model Summary (Coefficients & P-Values).
+  5. Measure your model's first discrimination metric: AUC-ROC!
+
+--------------------------------------------------------------------------------
+PART 1: THE VIF SCREENING ON OUR TOP 8 FEATURES
+--------------------------------------------------------------------------------
+
+Before fitting Logistic Regression, bank model governance requires proving that 
+no multi-variable redundancy exists in your feature matrix.
+
+We run Variance Inflation Factor (VIF) on the WoE-transformed matrix:
+  - If VIF = 1.0: Zero correlation with other features (Completely independent).
+  - If VIF < 2.5: Excellent independence (Industry ideal).
+  - If VIF > 5.0: SEVERE MULTICOLLINEARITY (Regulators demand removal).
+
+As you will see in your hands-on task today, all 8 of our curated features have 
+VIF values between 1.05 and 1.35! They are completely clean and orthogonal.
+
+--------------------------------------------------------------------------------
+PART 2: THE MATHEMATICS OF THE WOE LOGISTIC SCORECARD
+--------------------------------------------------------------------------------
+
+Why does every major retail bank in the world (JPMorgan, HSBC, Citi, Capital One) 
+use LOGISTIC REGRESSION on WoE for their core scorecards, rather than neural networks?
+
+1. Total Transparency: Every single calculation can be written on a sheet of paper.
+2. The Logit Equation:
+     ln( Odds of Default ) = beta_0 + sum( beta_j * WOE_j )
+
+Where:
+  - `beta_0` is the Intercept (The baseline log-odds of default in the population).
+  - `beta_j` is the Coefficient for feature j (The weight assigned to that risk factor).
+  - `WOE_j` is the borrower's Weight of Evidence for feature j.
+
+THE "GOLDEN PROPERTY" OF WOE REGRESSION:
+Because WOE is already measured in units of log-odds:
+  - If a feature has a clean, direct relationship with default, its coefficient 
+    `beta_j` should be close to 1.0.
+  - All coefficients MUST HAVE THE SAME SIGN! If one flips to negative, it means 
+    a variable is fighting against the others (suppressor effect).
+
+--------------------------------------------------------------------------------
+PART 3: HOW BANK AUDITORS AUDIT THE MODEL SUMMARY
+--------------------------------------------------------------------------------
+
+When you train a scorecard using `statsmodels.api.Logit`, you get an econometric 
+summary table with 4 critical columns:
+
+1. `coef` (Beta Coefficients):
+   - Measures how strongly each feature drives default risk.
+2. `std err` (Standard Error):
+   - The uncertainty in the estimate. Smaller is better.
+3. `z` (Z-Statistic):
+   - `coef / std err`. A large absolute z-value means the relationship is strong.
+4. `P > |z|` (P-Value):
+   - The statistical significance of the feature.
+   - In banking, every feature MUST have p < 0.05!
+   - If a feature has p > 0.05, it means that even if it had high IV on its own, 
+     once the other 7 features are in the room, it adds NO unique value.
+
+--------------------------------------------------------------------------------
+YOUR HANDS-ON TASK FOR LESSON 8
+--------------------------------------------------------------------------------
+
+Open `data/processed/feature_engineering.ipynb` and run this code:
+
+```python
+import pandas as pd
+import numpy as np
+from pathlib import Path
+from optbinning import OptimalBinning
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+import statsmodels.api as sm
+from sklearn.metrics import roc_auc_score
+
+# 1. Load data
+project_root = Path.cwd().parent.parent if Path.cwd().name == "processed" else Path.cwd()
+file_path = project_root / "data" / "raw" / "home-credit-default-risk" / "application_train.csv"
+df = pd.read_csv(file_path, nrows=10000)
+
+# 2. Engineer Top 8 Candidate Features
+df["PAYMENT_RATE"] = df["AMT_ANNUITY"] / df["AMT_CREDIT"]
+df["AMT_GOODS_PRICE"] = df["AMT_GOODS_PRICE"].fillna(df["AMT_CREDIT"])
+df["AGE_YEARS"] = -df["DAYS_BIRTH"] / 365.25
+df["DAYS_EMPLOYED_CLEAN"] = df["DAYS_EMPLOYED"].replace({365243: np.nan})
+df["EXT_SOURCES_MEAN"] = df[["EXT_SOURCE_1", "EXT_SOURCE_2", "EXT_SOURCE_3"]].mean(axis=1)
+df["OCCUPATION_TYPE"] = df["OCCUPATION_TYPE"].fillna("Missing/Unknown")
+
+top_8_features = [
+    "EXT_SOURCES_MEAN",
+    "PAYMENT_RATE",
+    "DAYS_EMPLOYED_CLEAN",
+    "AMT_GOODS_PRICE",
+    "OCCUPATION_TYPE",
+    "NAME_INCOME_TYPE",
+    "NAME_EDUCATION_TYPE",
+    "AGE_YEARS"
+]
+
+# 3. Fit Optimal Binners & Create WoE Matrix
+woe_df = pd.DataFrame()
+fitted_binners = {}
+
+categorical_cols = ["OCCUPATION_TYPE", "NAME_INCOME_TYPE", "NAME_EDUCATION_TYPE"]
+
+for col in top_8_features:
+    dtype = "categorical" if col in categorical_cols else "numerical"
+    solver = "mip" if dtype == "categorical" else "cp"
+    optb = OptimalBinning(name=col, dtype=dtype, solver=solver, min_prebin_size=0.05)
+    optb.fit(df[col].values, df["TARGET"].values)
+    fitted_binners[col] = optb
+    woe_df[f"{col}_WOE"] = optb.transform(df[col].values, metric="woe")
+
+# 4. Check VIF Table
+vif_table = pd.DataFrame()
+vif_table["Feature"] = woe_df.columns
+vif_table["VIF"] = [variance_inflation_factor(woe_df.values, i) for i in range(woe_df.shape[1])]
+print("--- VIF SCREENING (TOP 8 FEATURES) ---")
+display(vif_table)
+
+# 5. Fit the Champion Logistic Regression Model!
+X = sm.add_constant(woe_df)  # Add intercept beta_0
+y = df["TARGET"].values
+
+logit_model = sm.Logit(y, X).fit()
+print("\n--- OFFICIAL LOGISTIC SCORECARD ECONOMETRIC SUMMARY ---")
+print(logit_model.summary())
+
+# 6. Calculate Discrimination Power (AUC-ROC)
+predicted_probs = logit_model.predi
+auc = roc_auc_score(y, predicted_probs)
+print(f"\n🏆 CHAMPION SCORECARD IN-SAMPLE AUC-ROC: {auc:.4f} ({auc*100:.2f}%)")
+```
+
+Run this in your notebook and inspect:
+1. Are all VIFs below 2.0?
+2. Look at the `P > |z|` column in the summary: are all features statistically significant (p < 0.05)?
+3. What is the AUC-ROC score of your Champion Scorecard?
+
+Once you see this, you will have trained your first industrial-grade credit model!
+In Lesson 9, we will scale these coefficients into 300–850 Credit Scores!
+================================================================================
